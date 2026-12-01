@@ -14,6 +14,7 @@
 :local crmUrl "https://YOUR-CRM-DOMAIN";
 :local routerId "vph";
 :local agentToken "REPLACE_WITH_A_RANDOM_TOKEN_OF_AT_LEAST_32_CHARACTERS";
+:local allowActions false;
 :local endpoint ($crmUrl . "/api/mikrotik/agent/sync");
 :local nextResults [:deserialize from=json value=$crmAgentResults];
 
@@ -35,7 +36,7 @@
     firewallFilters=[/ip/firewall/filter/print as-value];
     arpEntries=[/ip/arp/print as-value]
   };
-  :local requestBody [:serialize to=json value={routerId=$routerId;snapshot=$snapshot;results=$nextResults}];
+  :local requestBody [:serialize to=json value={routerId=$routerId;snapshot=$snapshot;results=$nextResults;allowActions=$allowActions}];
   :local fetchReply [/tool/fetch url=$endpoint http-method=post http-data=$requestBody http-header-field=("Authorization: Bearer " . $agentToken . ",Content-Type: application/json") output=user as-value check-certificate=yes];
   :local response [:deserialize from=json value=($fetchReply->"data")];
   :if (($response->"success") != true) do={ :error "CRM did not accept the synchronization"; }

@@ -28,6 +28,13 @@ export type MikrotikAgentResult = {
   error?: string;
 };
 
+export type MikrotikAgentSyncPayload = {
+  routerId: MikrotikRouterId;
+  snapshot: MikrotikRouterSnapshot;
+  results: MikrotikAgentResult[];
+  allowActions: boolean;
+};
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -123,6 +130,22 @@ export function isMikrotikAgentResults(value: unknown): value is MikrotikAgentRe
         (item.error === undefined || (typeof item.error === "string" && item.error.length <= 1000)),
     )
   );
+}
+
+export function parseMikrotikAgentSyncPayload(value: unknown): MikrotikAgentSyncPayload | null {
+  if (!isRecord(value) || typeof value.routerId !== "string" || !isMikrotikRouterId(value.routerId)) return null;
+  if (value.allowActions !== undefined && typeof value.allowActions !== "boolean") return null;
+
+  const snapshot = normalizeMikrotikRouterSnapshot(value.snapshot);
+  const results = value.results === undefined ? [] : value.results;
+  if (!snapshot || !isMikrotikAgentResults(results)) return null;
+
+  return {
+    routerId: value.routerId,
+    snapshot,
+    results,
+    allowActions: value.allowActions === true,
+  };
 }
 
 export function isMikrotikAgentJobPayload(

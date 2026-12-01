@@ -53,6 +53,7 @@ export async function syncMikrotikAgent(
   routerId: MikrotikRouterId,
   snapshot: MikrotikRouterSnapshot,
   results: MikrotikAgentResult[],
+  allowActions: boolean,
 ) {
   const now = new Date().toISOString();
   await db
@@ -166,6 +167,6 @@ export async function syncMikrotikAgent(
       }));
     };
 
-    return claimPendingJobs();
+    return allowActions ? claimPendingJobs() : [];
   });
 }

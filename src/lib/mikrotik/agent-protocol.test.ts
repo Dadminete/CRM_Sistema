@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { isMikrotikAgentJobPayload, isMikrotikAgentResults, isMikrotikRouterSnapshot } from "./agent-protocol";
+import {
+  isMikrotikAgentJobPayload,
+  isMikrotikAgentResults,
+  isMikrotikRouterSnapshot,
+  parseMikrotikAgentSyncPayload,
+} from "./agent-protocol";
 
 describe("MikroTik agent payload validation", () => {
   it("accepts bounded router snapshots and rejects malformed rows", () => {
@@ -35,5 +40,26 @@ describe("MikroTik agent payload validation", () => {
     expect(
       isMikrotikAgentResults(Array.from({ length: 26 }, (_, index) => ({ jobId: String(index), success: true }))),
     ).toBe(false);
+  });
+
+  it("keeps sync read-only unless actions are explicitly enabled", () => {
+    const payload = {
+      routerId: "vph",
+      snapshot: {
+        identity: {},
+        resource: {},
+        interfaces: [],
+        leases: [],
+        queues: [],
+        addressLists: [],
+        firewallFilters: [],
+        arpEntries: [],
+      },
+    };
+
+    expect(parseMikrotikAgentSyncPayload(payload)?.allowActions).toBe(false);
+    expect(parseMikrotikAgentSyncPayload({ ...payload, allowActions: true })?.allowActions).toBe(true);
+    expect(parseMikrotikAgentSyncPayload({ ...payload, allowActions: "true" })).toBeNull();
+    expect(parseMikrotikAgentSyncPayload({ ...payload, results: null })).toBeNull();
   });
 });

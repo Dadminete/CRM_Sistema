@@ -6,6 +6,7 @@ Este modo permite que RouterOS inicie conexiones HTTPS hacia el CRM. No requiere
 
 - El router que ejecuta el script necesita salida a Internet y DNS funcional.
 - Usa RouterOS 7. El certificado HTTPS del CRM debe validarse desde RouterOS; no desactives la comprobación TLS.
+- El script inicia con `allowActions=false`: sincroniza lecturas, pero no recoge ni ejecuta trabajos pendientes. No lo cambies a `true` hasta completar la prueba de lectura y revisar la configuración de cortes.
 - La migración `0002` ya está aplicada en la base de datos configurada para este proyecto. Si preparas otro entorno, verifica que `DATABASE_URL` apunte a su base correcta y ejecuta `npx drizzle-kit migrate`.
 - No ejecutes manualmente las migraciones `0000` o `0001`, ni uses `drizzle-kit push`. Si `drizzle-kit migrate` indica que esas migraciones anteriores siguen pendientes, detente y revisa que estés conectado a la base correcta.
 - Esta integración no debe compartir los mismos routers con el gateway Node.js legado.
