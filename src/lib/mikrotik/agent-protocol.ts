@@ -35,6 +35,13 @@ export type MikrotikAgentSyncPayload = {
   allowActions: boolean;
 };
 
+export type MikrotikAgentSyncPayloadValidation =
+  | { ok: true; payload: MikrotikAgentSyncPayload }
+  | {
+      ok: false;
+      reason: "invalid_object" | "invalid_router_id" | "invalid_allow_actions" | "invalid_snapshot" | "invalid_results";
+    };
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -132,20 +139,35 @@ export function isMikrotikAgentResults(value: unknown): value is MikrotikAgentRe
   );
 }
 
-export function parseMikrotikAgentSyncPayload(value: unknown): MikrotikAgentSyncPayload | null {
-  if (!isRecord(value) || typeof value.routerId !== "string" || !isMikrotikRouterId(value.routerId)) return null;
-  if (value.allowActions !== undefined && typeof value.allowActions !== "boolean") return null;
+export function validateMikrotikAgentSyncPayload(value: unknown): MikrotikAgentSyncPayloadValidation {
+  if (!isRecord(value)) return { ok: false, reason: "invalid_object" };
+  if (typeof value.routerId !== "string" || !isMikrotikRouterId(value.routerId)) {
+    return { ok: false, reason: "invalid_router_id" };
+  }
+  if (value.allowActions !== undefined && typeof value.allowActions !== "boolean") {
+    return { ok: false, reason: "invalid_allow_actions" };
+  }
 
   const snapshot = normalizeMikrotikRouterSnapshot(value.snapshot);
+  if (!snapshot) return { ok: false, reason: "invalid_snapshot" };
+
   const results = value.results === undefined ? [] : value.results;
-  if (!snapshot || !isMikrotikAgentResults(results)) return null;
+  if (!isMikrotikAgentResults(results)) return { ok: false, reason: "invalid_results" };
 
   return {
-    routerId: value.routerId,
-    snapshot,
-    results,
-    allowActions: value.allowActions === true,
+    ok: true,
+    payload: {
+      routerId: value.routerId,
+      snapshot,
+      results,
+      allowActions: value.allowActions === true,
+    },
   };
+}
+
+export function parseMikrotikAgentSyncPayload(value: unknown): MikrotikAgentSyncPayload | null {
+  const validation = validateMikrotikAgentSyncPayload(value);
+  return validation.ok ? validation.payload : null;
 }
 
 export function isMikrotikAgentJobPayload(

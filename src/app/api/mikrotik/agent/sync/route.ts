@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { errorResponse } from "@/lib/api-response";
-import { isAuthorizedMikrotikAgent, parseMikrotikAgentSyncPayload } from "@/lib/mikrotik/agent-protocol";
+import { isAuthorizedMikrotikAgent, validateMikrotikAgentSyncPayload } from "@/lib/mikrotik/agent-protocol";
 import { syncMikrotikAgent } from "@/lib/mikrotik/agent-queue";
 
 export const runtime = "nodejs";
@@ -25,11 +25,19 @@ export async function POST(request: NextRequest) {
   try {
     body = JSON.parse(bodyText);
   } catch {
-    return errorResponse("El cuerpo de sincronización no es JSON válido.", 400);
+    console.warn("MikroTik agent sync rejected request", { reason: "invalid_json" });
+    return errorResponse("El cuerpo de sincronización no es JSON válido.", 400, { code: "invalid_json" });
   }
 
-  const payload = parseMikrotikAgentSyncPayload(body);
-  if (!payload) return errorResponse("El estado o los resultados del agente tienen un formato no válido.", 400);
+  const validation = validateMikrotikAgentSyncPayload(body);
+  if (!validation.ok) {
+    console.warn("MikroTik agent sync rejected request", { reason: validation.reason });
+    return errorResponse("El estado o los resultados del agente tienen un formato no válido.", 400, {
+      code: validation.reason,
+    });
+  }
+
+  const payload = validation.payload;
   if (!isAuthorizedMikrotikAgent(payload.routerId, request.headers.get("authorization"))) {
     return errorResponse("Agente MikroTik no autorizado.", 401);
   }
