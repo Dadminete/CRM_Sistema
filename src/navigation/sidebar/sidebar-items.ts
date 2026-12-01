@@ -293,6 +293,47 @@ export const sidebarItemsBase: NavGroup[] = [
           },
         ],
       },
+      {
+        title: "RB Mikrotiks",
+        url: "/dashboard/mikrotik",
+        icon: "Router",
+        subItems: [
+          {
+            title: "Dashboard MK",
+            url: "/dashboard/mikrotik/dashboard",
+            icon: "LayoutDashboard",
+          },
+          {
+            title: "Clientes",
+            url: "/dashboard/mikrotik",
+            icon: "Users",
+          },
+          {
+            title: "Consumos RB",
+            url: "/dashboard/mikrotik/consumos",
+            icon: "Activity",
+            comingSoon: true,
+          },
+          {
+            title: "Lista Routers",
+            url: "/dashboard/mikrotik/routers",
+            icon: "Server",
+            comingSoon: true,
+          },
+          {
+            title: "Netwatch",
+            url: "/dashboard/mikrotik/netwatch",
+            icon: "Radar",
+            comingSoon: true,
+          },
+          {
+            title: "Log RB",
+            url: "/dashboard/mikrotik/log",
+            icon: "FileClock",
+            comingSoon: true,
+          },
+        ],
+      },
     ],
   },
   {

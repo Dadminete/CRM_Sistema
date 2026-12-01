@@ -28,6 +28,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { followMikrotikPayment, type PaymentFollowupResponse } from "@/lib/mikrotik/payment-followup";
 import { cn } from "@/lib/utils";
 
 const formatCurrency = (v: string | number) =>
@@ -233,8 +234,12 @@ export default function PagosParcialesPage() {
           adminOverride: isAdmin,
         }),
       });
-      const result = await res.json();
+      const result = (await res.json()) as { success?: boolean; error?: string } & PaymentFollowupResponse;
       if (result.success) {
+        const followup = await followMikrotikPayment(result);
+        if (followup.status === "reactivated") toast.success("Servicio MikroTik reactivado");
+        if (followup.status === "pending") toast.info(followup.message ?? "Reactivación MikroTik en cola");
+        if (followup.status === "failed") toast.error(followup.message ?? "No se pudo reactivar el servicio MikroTik");
         toast.success("Pago registrado exitosamente");
         setPagoOpen(false);
         await fetchData();

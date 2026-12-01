@@ -8,6 +8,8 @@ import { withAuth } from "@/lib/api-auth";
 import { CommonErrors, errorResponse, successResponse } from "@/lib/api-response";
 import { db } from "@/lib/db";
 import { servicios, suscripciones, historialSuscripciones, usuarios } from "@/lib/db/schema";
+import { isMikrotikRouterId } from "@/lib/mikrotik/agent-protocol";
+import { enqueueMikrotikAgentJob, getMikrotikRouterSnapshot } from "@/lib/mikrotik/agent-queue";
 import { validateRequest } from "@/lib/validation";
 import { updateSuscripcionSchema } from "@/schemas/suscripcion.schema";
 
@@ -33,20 +35,26 @@ async function getPlanPrice(planId: number): Promise<string | null> {
   return row?.precio ?? null;
 }
 
-async function getPlanDetails(planId: number | string | bigint): Promise<{ nombre: string; precio: string } | null> {
+type PlanDetails = { nombre: string; precio: string; subidaKbps: number; bajadaMbps: number };
+
+async function getPlanDetails(planId: number | string | bigint): Promise<PlanDetails | null> {
   const planResult = await db.execute(sql`
-    SELECT nombre, precio
+    SELECT nombre, precio, subida_kbps, bajada_mbps
     FROM planes
     WHERE id = ${BigInt(planId)}
     LIMIT 1
   `);
 
-  const row = planResult.rows[0] as { nombre?: string; precio?: string } | undefined;
-  if (!row?.nombre || !row?.precio) return null;
+  const row = planResult.rows[0] as
+    | { nombre?: string; precio?: string; subida_kbps?: number; bajada_mbps?: number }
+    | undefined;
+  if (!row?.nombre || !row?.precio || row.subida_kbps == null || row.bajada_mbps == null) return null;
 
   return {
     nombre: row.nombre,
     precio: row.precio,
+    subidaKbps: row.subida_kbps,
+    bajadaMbps: row.bajada_mbps,
   };
 }
 
@@ -102,6 +110,9 @@ export const PATCH = withAuth(
           servicioId: suscripciones.servicioId,
           precioMensual: suscripciones.precioMensual,
           estado: suscripciones.estado,
+          mikrotikRouterId: suscripciones.mikrotikRouterId,
+          mikrotikIdentificador: suscripciones.mikrotikIdentificador,
+          mikrotikQueue: suscripciones.mikrotikQueue,
         })
         .from(suscripciones)
         .where(eq(suscripciones.id, id))
@@ -114,13 +125,14 @@ export const PATCH = withAuth(
 
       let selectedPlanPrice: string | null = null;
       let selectedPlanName: string | null = null;
+      let selectedPlanDetails: PlanDetails | null = null;
       let selectedServicePrice: string | null = null;
       let selectedServiceName: string | null = null;
 
       if (validatedData.planId !== undefined && validatedData.planId !== null) {
-        const selectedPlan = await getPlanDetails(validatedData.planId);
-        selectedPlanPrice = selectedPlan?.precio ?? null;
-        selectedPlanName = selectedPlan?.nombre ?? null;
+        selectedPlanDetails = await getPlanDetails(validatedData.planId);
+        selectedPlanPrice = selectedPlanDetails?.precio ?? null;
+        selectedPlanName = selectedPlanDetails?.nombre ?? null;
         if (!selectedPlanPrice || !selectedPlanName) {
           return errorResponse("El plan seleccionado no existe", 400);
         }
@@ -217,6 +229,50 @@ export const PATCH = withAuth(
         .where(eq(suscripciones.id, id))
         .returning();
 
+      let mikrotikSync: { status: "pending" | "skipped" | "failed"; message: string } | null = null;
+      if (validatedData.planId !== undefined && validatedData.planId !== existingSubscription.planId) {
+        if (
+          !existingSubscription.mikrotikRouterId ||
+          !existingSubscription.mikrotikIdentificador ||
+          !selectedPlanDetails
+        ) {
+          mikrotikSync = {
+            status: "skipped",
+            message: "El plan quedó guardado, pero la suscripción no tiene una conexión MikroTik vinculada.",
+          };
+        } else {
+          const maxLimit = `${selectedPlanDetails.subidaKbps}k/${selectedPlanDetails.bajadaMbps}M`;
+          const routerId = existingSubscription.mikrotikRouterId;
+          const address = existingSubscription.mikrotikIdentificador;
+          try {
+            if (!isMikrotikRouterId(routerId)) throw new Error("La suscripción tiene un router MikroTik no válido.");
+            const snapshot = await getMikrotikRouterSnapshot(routerId);
+            if (!snapshot || Date.now() - new Date(snapshot.reportedAt).getTime() > 180_000) {
+              throw new Error("El router no ha sincronizado recientemente.");
+            }
+            const queue = snapshot.payload.queues.find(
+              (row) =>
+                (existingSubscription.mikrotikQueue && row.name === existingSubscription.mikrotikQueue) ||
+                row.target?.split(",").some((target) => target.trim().split("/")[0] === address),
+            );
+            if (!queue?.[".id"]) throw new Error("No se encontró la Simple Queue vinculada a la suscripción.");
+
+            await enqueueMikrotikAgentJob(routerId, "speed", { address, maxLimit });
+            mikrotikSync = {
+              status: "pending",
+              message: `Cambio de velocidad en cola para ${queue.name ?? address}: ${maxLimit}. El router lo aplicará al sincronizar.`,
+            };
+          } catch (syncError) {
+            const message = getErrorMessage(syncError);
+            console.error("MikroTik plan speed sync failed:", syncError);
+            mikrotikSync = {
+              status: "failed",
+              message: `El plan se guardó, pero no se pudo aplicar la velocidad al router: ${message}`,
+            };
+          }
+        }
+      }
+
       if (historyTableExists && changes.length > 0) {
         try {
           await db.insert(historialSuscripciones).values(
@@ -261,6 +317,7 @@ export const PATCH = withAuth(
           JSON.stringify(
             {
               suscripcion: updatedSubscription,
+              mikrotikSync,
               message: "Suscripcion actualizada correctamente",
             },
             (key, value) => (typeof value === "bigint" ? value.toString() : value),

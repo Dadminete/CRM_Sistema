@@ -15,6 +15,9 @@ import {
 import { eq, and, sql, desc } from "drizzle-orm";
 import { jsonResponse } from "@/lib/serializers";
 import { withAuth } from "@/lib/api-auth";
+import { enqueueMoraCutReactivation } from "@/lib/mikrotik/reactivate-mora-cut";
+import { shouldPromptForPartialReactivation } from "@/lib/mikrotik/reactivation-policy";
+import { isMikrotikRouterId } from "@/lib/mikrotik/agent-protocol";
 
 export const POST = withAuth(async (req: NextRequest, { user }) => {
   try {
@@ -230,7 +233,7 @@ export const POST = withAuth(async (req: NextRequest, { user }) => {
 
       // D. Actualizar estado de la factura
       const facturaActual = await tx
-        .select({ descuento: facturasClientes.descuento })
+        .select({ descuento: facturasClientes.descuento, total: facturasClientes.total })
         .from(facturasClientes)
         .where(eq(facturasClientes.id, facturaId))
         .limit(1);
@@ -277,34 +280,42 @@ export const POST = withAuth(async (req: NextRequest, { user }) => {
         await tx.execute(sql`UPDATE cajas SET saldo_actual = saldo_actual + ${montoAplicadoReal} WHERE id = ${cajaId}`);
       }
 
-      // G. AUTOMATIZACIÓN: Actualizar suscripción si la factura está totalmente pagada
-      if (nuevoEstado === "pagado") {
-        try {
-          const items = await tx
-            .select({ servicioId: detalleFacturas.servicioId })
-            .from(detalleFacturas)
-            .where(eq(detalleFacturas.facturaId, facturaId))
-            .limit(1);
+      const items = await tx
+        .select({ servicioId: detalleFacturas.servicioId })
+        .from(detalleFacturas)
+        .where(eq(detalleFacturas.facturaId, facturaId))
+        .limit(1);
 
-          if (items.length > 0 && items[0].servicioId) {
-            const servicioId = items[0].servicioId;
+      let mikrotikReactivation: {
+        facturaId: string;
+        suscripcionId: string;
+        routerId: string;
+        address: string;
+        invoiceTotal: number;
+        totalPaid: number;
+        requiresConfirmation: boolean;
+        status?: "pending" | "reactivated" | "failed";
+        error?: string;
+      } | null = null;
 
-            const [suscripcion] = await tx
-              .select()
-              .from(suscripciones)
-              .where(
-                and(
-                  eq(suscripciones.clienteId, clienteId),
-                  eq(suscripciones.servicioId, servicioId),
-                  eq(suscripciones.estado, "activo"),
-                ),
-              )
-              .limit(1);
+      if (items[0]?.servicioId) {
+        const [suscripcion] = await tx
+          .select()
+          .from(suscripciones)
+          .where(
+            and(
+              eq(suscripciones.clienteId, clienteId),
+              eq(suscripciones.servicioId, items[0].servicioId),
+              eq(suscripciones.estado, "activo"),
+            ),
+          )
+          .limit(1);
 
-            if (suscripcion) {
+        if (suscripcion) {
+          if (nuevoEstado === "pagado") {
+            try {
               const baseDateStr = suscripcion.fechaProximoPago || new Date().toISOString().split("T")[0];
               const baseDate = new Date(baseDateStr);
-
               const diaFacturacion = suscripcion.diaFacturacion || 1;
               const skipMonths = 1 + (Number(mesesAdelantados) || 0);
 
@@ -322,17 +333,65 @@ export const POST = withAuth(async (req: NextRequest, { user }) => {
                 .where(eq(suscripciones.id, suscripcion.id));
 
               console.log(`[Automation] updated subscription ${suscripcion.id} to ${nuevaFechaProximoPago}`);
+            } catch (autoErr) {
+              console.error("[Automation Error] Failed to update subscription:", autoErr);
             }
           }
-        } catch (autoErr) {
-          console.error("[Automation Error] Failed to update subscription:", autoErr);
+
+          if (
+            suscripcion.mikrotikEstado === "cortado" &&
+            suscripcion.motivoCorte === "mora" &&
+            suscripcion.mikrotikRouterId &&
+            isMikrotikRouterId(suscripcion.mikrotikRouterId) &&
+            suscripcion.mikrotikIdentificador
+          ) {
+            const [paidTotalRow] = await tx
+              .select({ total: sql<string>`COALESCE(SUM(${pagosClientes.monto}), 0)` })
+              .from(pagosClientes)
+              .where(and(eq(pagosClientes.facturaId, facturaId), eq(pagosClientes.estado, "confirmado")));
+            const totalPaid = Number(paidTotalRow?.total ?? 0);
+            const invoiceTotal = Number(facturaActual[0]?.total ?? 0);
+            const fullySettled = nuevoEstado === "pagado";
+            const partialRequiresConfirmation =
+              !fullySettled && shouldPromptForPartialReactivation(totalPaid, invoiceTotal);
+
+            if (fullySettled || partialRequiresConfirmation) {
+              mikrotikReactivation = {
+                facturaId,
+                suscripcionId: suscripcion.id,
+                routerId: suscripcion.mikrotikRouterId,
+                address: suscripcion.mikrotikIdentificador,
+                invoiceTotal,
+                totalPaid,
+                requiresConfirmation: partialRequiresConfirmation,
+                status: partialRequiresConfirmation ? "pending" : undefined,
+              };
+            }
+          }
         }
       }
 
-      return pago;
+      return { pago, mikrotikReactivation };
     });
 
-    return jsonResponse({ success: true, data: result });
+    if (result.mikrotikReactivation && !result.mikrotikReactivation.requiresConfirmation) {
+      try {
+        const routerId = result.mikrotikReactivation.routerId;
+        if (!isMikrotikRouterId(routerId)) throw new Error("La suscripción tiene un router MikroTik no válido.");
+        await enqueueMoraCutReactivation({ ...result.mikrotikReactivation, routerId });
+        result.mikrotikReactivation.status = "pending";
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "No se pudo reactivar el servicio MikroTik.";
+        console.error("Automatic MikroTik reactivation failed:", error);
+        result.mikrotikReactivation.status = "failed";
+        result.mikrotikReactivation.error = message;
+      }
+    }
+
+    return jsonResponse({
+      success: true,
+      data: { ...result.pago, mikrotikReactivation: result.mikrotikReactivation },
+    });
   } catch (error: any) {
     console.error("Error processing payment:", error);
     if (error instanceof Error && error.message === "PAYMENT_BALANCE_CHANGED") {

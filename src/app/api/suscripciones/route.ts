@@ -69,7 +69,10 @@ export const GET = withAuth(
                 'macAddress', e.mac_address,
                 'estado', e.estado,
                 'suscripcionId', e.suscripcion_id,
-                'clienteId', e.cliente_id
+                'clienteId', e.cliente_id,
+                'ipAsignada', e.ip_asignada,
+                'mikrotikRouterId', e.mikrotik_router_id,
+                'dhcpServer', e.dhcp_server
               )
             ) FILTER (WHERE e.id IS NOT NULL),
             '[]'::json

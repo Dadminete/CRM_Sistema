@@ -1799,6 +1799,10 @@ export const equiposCliente = pgTable(
       .notNull(),
     updatedAt: timestamp("updated_at", { precision: 6, withTimezone: true, mode: "string" }).notNull(),
     contratoId: uuid("contrato_id"),
+    mikrotikRouterId: varchar("mikrotik_router_id", { length: 30 }),
+    dhcpServer: varchar("dhcp_server", { length: 100 }),
+    ultimaIpDetectada: inet("ultima_ip_detectada"),
+    ultimaConexion: timestamp("ultima_conexion", { precision: 6, withTimezone: true, mode: "string" }),
   },
   (table) => [
     index("equipos_cliente_cliente_id_idx").using("btree", table.clienteId.asc().nullsLast().op("uuid_ops")),
@@ -1938,6 +1942,18 @@ export const suscripciones = pgTable(
     diaFacturacion: integer("dia_facturacion").default(1).notNull(),
     notasInstalacion: text("notas_instalacion"),
     notasServicio: text("notas_servicio"),
+    mikrotikRouterId: varchar("mikrotik_router_id", { length: 30 }),
+    tipoConexion: varchar("tipo_conexion", { length: 20 }),
+    mikrotikIdentificador: varchar("mikrotik_identificador", { length: 150 }),
+    mikrotikQueue: varchar("mikrotik_queue", { length: 150 }),
+    mikrotikEstado: varchar("mikrotik_estado", { length: 30 }),
+    mikrotikUltimaSincronizacion: timestamp("mikrotik_ultima_sincronizacion", {
+      precision: 6,
+      withTimezone: true,
+      mode: "string",
+    }),
+    motivoCorte: text("motivo_corte"),
+    velocidadTemporal: jsonb("velocidad_temporal"),
     createdAt: timestamp("created_at", { precision: 6, withTimezone: true, mode: "string" })
       .default(sql`CURRENT_TIMESTAMP`)
       .notNull(),
@@ -3001,3 +3017,30 @@ export const historialCostosPapeleria = pgTable("historial_costos_papeleria", {
   usuarioId: uuid("usuario_id").references(() => usuarios.id),
   motivo: varchar("motivo", { length: 100 }),
 });
+
+export const mikrotikRouterSnapshots = pgTable("mikrotik_router_snapshots", {
+  routerId: varchar("router_id", { length: 30 }).primaryKey(),
+  payload: jsonb().notNull(),
+  reportedAt: timestamp("reported_at", { withTimezone: true, mode: "string" })
+    .default(sql`CURRENT_TIMESTAMP`)
+    .notNull(),
+});
+
+export const mikrotikAgentJobs = pgTable(
+  "mikrotik_agent_jobs",
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    routerId: varchar("router_id", { length: 30 }).notNull(),
+    action: varchar({ length: 30 }).notNull(),
+    payload: jsonb().notNull(),
+    status: varchar({ length: 20 }).default("pending").notNull(),
+    result: jsonb(),
+    error: text(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" })
+      .default(sql`CURRENT_TIMESTAMP`)
+      .notNull(),
+    claimedAt: timestamp("claimed_at", { withTimezone: true, mode: "string" }),
+    completedAt: timestamp("completed_at", { withTimezone: true, mode: "string" }),
+  },
+  (table) => [index("mikrotik_agent_jobs_router_status_created_idx").on(table.routerId, table.status, table.createdAt)],
+);

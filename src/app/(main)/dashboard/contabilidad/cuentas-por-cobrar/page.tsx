@@ -38,6 +38,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import { followMikrotikPayment, type PaymentFollowupResponse } from "@/lib/mikrotik/payment-followup";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -380,11 +381,15 @@ export default function CuentasPorCobrarPage() {
           observaciones,
         }),
       });
-      const json = await res.json();
+      const json = (await res.json()) as { success?: boolean; error?: string } & PaymentFollowupResponse;
       if (!json.success) {
         throw new Error(json.error ?? "Error procesando pago");
       }
 
+      const followup = await followMikrotikPayment(json);
+      if (followup.status === "reactivated") toast.success("Servicio MikroTik reactivado");
+      if (followup.status === "pending") toast.info(followup.message ?? "Reactivación MikroTik en cola");
+      if (followup.status === "failed") toast.error(followup.message ?? "No se pudo reactivar el servicio MikroTik");
       toast.success("Pago procesado correctamente");
       closePaymentModal();
       await fetchData();

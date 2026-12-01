@@ -11,6 +11,7 @@ import {
   historialSuscripciones,
   servicios,
   planes,
+  equiposCliente,
 } from "@/lib/db/schema";
 import { eq, sql, desc, and } from "drizzle-orm";
 import { withAuth } from "@/lib/api-auth";
@@ -121,11 +122,37 @@ async function getClient(req: Request, { params }: { params: Promise<{ id: strin
         estado: suscripciones.estado,
         fechaInicio: suscripciones.fechaInicio,
         fechaProximoPago: suscripciones.fechaProximoPago,
+        mikrotikRouterId: suscripciones.mikrotikRouterId,
+        tipoConexion: suscripciones.tipoConexion,
+        mikrotikIdentificador: suscripciones.mikrotikIdentificador,
+        mikrotikQueue: suscripciones.mikrotikQueue,
+        mikrotikEstado: suscripciones.mikrotikEstado,
+        mikrotikUltimaSincronizacion: suscripciones.mikrotikUltimaSincronizacion,
+        motivoCorte: suscripciones.motivoCorte,
+        velocidadTemporal: suscripciones.velocidadTemporal,
       })
       .from(suscripciones)
       .leftJoin(servicios, eq(suscripciones.servicioId, servicios.id))
       .leftJoin(planes, eq(suscripciones.planId, planes.id))
       .where(eq(suscripciones.clienteId, id));
+
+    const mikrotikEquipos = await db
+      .select({
+        id: equiposCliente.id,
+        suscripcionId: equiposCliente.suscripcionId,
+        tipoEquipo: equiposCliente.tipoEquipo,
+        marca: equiposCliente.marca,
+        modelo: equiposCliente.modelo,
+        macAddress: equiposCliente.macAddress,
+        ipAsignada: equiposCliente.ipAsignada,
+        estado: equiposCliente.estado,
+        mikrotikRouterId: equiposCliente.mikrotikRouterId,
+        dhcpServer: equiposCliente.dhcpServer,
+        ultimaIpDetectada: equiposCliente.ultimaIpDetectada,
+        ultimaConexion: equiposCliente.ultimaConexion,
+      })
+      .from(equiposCliente)
+      .where(eq(equiposCliente.clienteId, id));
 
     // 5. Fetch subscription history (resilient to missing table)
     let history: any[] = [];
@@ -242,6 +269,7 @@ async function getClient(req: Request, { params }: { params: Promise<{ id: strin
             invoices,
             tickets: clientTickets,
             subscriptions: clientSubscriptions,
+            mikrotikEquipos,
             history,
           },
           (key, value) => (typeof value === "bigint" ? value.toString() : value),

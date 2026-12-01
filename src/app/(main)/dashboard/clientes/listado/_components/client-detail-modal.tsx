@@ -86,6 +86,29 @@ interface Subscription {
   estado: string;
   fechaInicio: string;
   fechaProximoPago: string | null;
+  mikrotikRouterId?: string | null;
+  tipoConexion?: string | null;
+  mikrotikIdentificador?: string | null;
+  mikrotikQueue?: string | null;
+  mikrotikEstado?: string | null;
+  mikrotikUltimaSincronizacion?: string | null;
+  motivoCorte?: string | null;
+  velocidadTemporal?: { maxLimit?: string; source?: string } | null;
+}
+
+interface MikrotikEquipment {
+  id: string;
+  suscripcionId: string | null;
+  tipoEquipo: string;
+  marca: string;
+  modelo: string;
+  macAddress: string | null;
+  ipAsignada: string | null;
+  estado: string;
+  mikrotikRouterId: string | null;
+  dhcpServer: string | null;
+  ultimaIpDetectada: string | null;
+  ultimaConexion: string | null;
 }
 
 interface HistoryItem {
@@ -107,6 +130,7 @@ interface ClientDetailModalProps {
     invoices: Factura[];
     tickets: Ticket[];
     subscriptions?: Subscription[];
+    mikrotikEquipos?: MikrotikEquipment[];
     history?: HistoryItem[];
   } | null;
   onEdit: (client: Cliente) => void;
@@ -217,6 +241,12 @@ export function ClientDetailModal({ isOpen, onOpenChange, isFetching, detailClie
                   className="data-[state=active]:border-primary text-muted-foreground data-[state=active]:text-primary h-full gap-2 rounded-none px-0 font-bold shadow-none transition-none data-[state=active]:border-b-2 data-[state=active]:bg-transparent"
                 >
                   <History className="h-4 w-4" /> Historial
+                </TabsTrigger>
+                <TabsTrigger
+                  value="mikrotik"
+                  className="data-[state=active]:border-primary text-muted-foreground data-[state=active]:text-primary h-full gap-2 rounded-none px-0 font-bold shadow-none transition-none data-[state=active]:border-b-2 data-[state=active]:bg-transparent"
+                >
+                  MikroTik
                 </TabsTrigger>
               </TabsList>
 
@@ -360,6 +390,86 @@ export function ClientDetailModal({ isOpen, onOpenChange, isFetching, detailClie
                           </div>
                         </div>
                       </div>
+                    </div>
+
+                    <div className="space-y-4">
+                      <h3 className="text-primary/60 flex items-center gap-2 px-1 text-[11px] font-black tracking-[0.2em] uppercase">
+                        Integración MikroTik
+                      </h3>
+                      {detailClient.subscriptions
+                        ?.filter((sub) => sub.mikrotikRouterId || sub.mikrotikQueue)
+                        .map((sub) => (
+                          <Card key={sub.id} className="bg-background ring-border/50 border-none shadow-none ring-1">
+                            <CardContent className="grid grid-cols-2 gap-3 p-4 text-xs">
+                              <div>
+                                <Label className="text-muted-foreground text-[10px] uppercase">Router</Label>
+                                <p className="font-bold">{sub.mikrotikRouterId || "-"}</p>
+                              </div>
+                              <div>
+                                <Label className="text-muted-foreground text-[10px] uppercase">Estado RB</Label>
+                                <p className="font-bold">{sub.mikrotikEstado || "-"}</p>
+                              </div>
+                              <div>
+                                <Label className="text-muted-foreground text-[10px] uppercase">IP</Label>
+                                <p className="font-mono font-bold">{sub.mikrotikIdentificador || "-"}</p>
+                              </div>
+                              <div>
+                                <Label className="text-muted-foreground text-[10px] uppercase">Simple Queue</Label>
+                                <p className="font-bold">{sub.mikrotikQueue || "-"}</p>
+                              </div>
+                              <div className="col-span-2">
+                                <Label className="text-muted-foreground text-[10px] uppercase">Velocidad real</Label>
+                                <p className="font-mono font-bold">{sub.velocidadTemporal?.maxLimit || "-"}</p>
+                              </div>
+                              {sub.motivoCorte && (
+                                <div className="col-span-2">
+                                  <Label className="text-muted-foreground text-[10px] uppercase">Motivo de corte</Label>
+                                  <p>{sub.motivoCorte}</p>
+                                </div>
+                              )}
+                            </CardContent>
+                          </Card>
+                        ))}
+                      {detailClient.mikrotikEquipos?.map((equipment) => (
+                        <Card
+                          key={equipment.id}
+                          className="bg-background ring-border/50 border-none shadow-none ring-1"
+                        >
+                          <CardContent className="grid grid-cols-2 gap-3 p-4 text-xs">
+                            <div>
+                              <Label className="text-muted-foreground text-[10px] uppercase">Equipo</Label>
+                              <p className="font-bold">
+                                {equipment.tipoEquipo} · {equipment.modelo}
+                              </p>
+                            </div>
+                            <div>
+                              <Label className="text-muted-foreground text-[10px] uppercase">Estado</Label>
+                              <p className="font-bold">{equipment.estado}</p>
+                            </div>
+                            <div>
+                              <Label className="text-muted-foreground text-[10px] uppercase">IP / MAC</Label>
+                              <p className="font-mono font-bold">
+                                {equipment.ipAsignada || equipment.ultimaIpDetectada || "-"} ·{" "}
+                                {equipment.macAddress || "-"}
+                              </p>
+                            </div>
+                            <div>
+                              <Label className="text-muted-foreground text-[10px] uppercase">Última conexión</Label>
+                              <p>
+                                {equipment.ultimaConexion
+                                  ? new Date(equipment.ultimaConexion).toLocaleString("es-DO")
+                                  : "-"}
+                              </p>
+                            </div>
+                          </CardContent>
+                        </Card>
+                      ))}
+                      {!detailClient.subscriptions?.some((sub) => sub.mikrotikRouterId || sub.mikrotikQueue) &&
+                        !detailClient.mikrotikEquipos?.length && (
+                          <p className="text-muted-foreground px-1 text-xs italic">
+                            Este cliente aún no está vinculado a MikroTik.
+                          </p>
+                        )}
                     </div>
                   </div>
 
@@ -575,6 +685,83 @@ export function ClientDetailModal({ isOpen, onOpenChange, isFetching, detailClie
                         </div>
                       ))}
                     </div>
+                  )}
+                </TabsContent>
+
+                <TabsContent
+                  value="mikrotik"
+                  className="animate-in fade-in slide-in-from-bottom-2 mt-0 space-y-4 duration-300"
+                >
+                  {detailClient.subscriptions?.map((sub) => (
+                    <Card key={sub.id} className="bg-background ring-border/50 border-none shadow-none ring-1">
+                      <CardContent className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2">
+                        <div>
+                          <Label className="text-muted-foreground text-[10px] uppercase">Contrato</Label>
+                          <p className="font-bold">{sub.numeroContrato}</p>
+                        </div>
+                        <div>
+                          <Label className="text-muted-foreground text-[10px] uppercase">Router</Label>
+                          <p className="font-bold">{sub.mikrotikRouterId || "No vinculado"}</p>
+                        </div>
+                        <div>
+                          <Label className="text-muted-foreground text-[10px] uppercase">IP</Label>
+                          <p className="font-mono font-bold">{sub.mikrotikIdentificador || "-"}</p>
+                        </div>
+                        <div>
+                          <Label className="text-muted-foreground text-[10px] uppercase">Simple Queue</Label>
+                          <p className="font-bold">{sub.mikrotikQueue || "-"}</p>
+                        </div>
+                        <div>
+                          <Label className="text-muted-foreground text-[10px] uppercase">Estado RB</Label>
+                          <p className="font-bold">{sub.mikrotikEstado || "-"}</p>
+                        </div>
+                        <div>
+                          <Label className="text-muted-foreground text-[10px] uppercase">Max-limit real</Label>
+                          <p className="font-mono font-bold">{sub.velocidadTemporal?.maxLimit || "-"}</p>
+                        </div>
+                        {sub.motivoCorte && (
+                          <div className="sm:col-span-2">
+                            <Label className="text-muted-foreground text-[10px] uppercase">Motivo de corte</Label>
+                            <p>{sub.motivoCorte}</p>
+                          </div>
+                        )}
+                      </CardContent>
+                    </Card>
+                  ))}
+                  {detailClient.mikrotikEquipos?.map((equipment) => (
+                    <Card key={equipment.id} className="bg-background ring-border/50 border-none shadow-none ring-1">
+                      <CardContent className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2">
+                        <div>
+                          <Label className="text-muted-foreground text-[10px] uppercase">Equipo</Label>
+                          <p className="font-bold">
+                            {equipment.tipoEquipo} · {equipment.marca} {equipment.modelo}
+                          </p>
+                        </div>
+                        <div>
+                          <Label className="text-muted-foreground text-[10px] uppercase">Estado</Label>
+                          <p className="font-bold">{equipment.estado}</p>
+                        </div>
+                        <div>
+                          <Label className="text-muted-foreground text-[10px] uppercase">IP / MAC</Label>
+                          <p className="font-mono font-bold">
+                            {equipment.ipAsignada || equipment.ultimaIpDetectada || "-"} · {equipment.macAddress || "-"}
+                          </p>
+                        </div>
+                        <div>
+                          <Label className="text-muted-foreground text-[10px] uppercase">Última conexión</Label>
+                          <p>
+                            {equipment.ultimaConexion
+                              ? new Date(equipment.ultimaConexion).toLocaleString("es-DO")
+                              : "-"}
+                          </p>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  ))}
+                  {!detailClient.subscriptions?.length && !detailClient.mikrotikEquipos?.length && (
+                    <p className="text-muted-foreground py-10 text-center text-sm">
+                      No hay información MikroTik vinculada.
+                    </p>
                   )}
                 </TabsContent>
               </div>

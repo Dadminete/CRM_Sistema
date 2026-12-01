@@ -256,7 +256,18 @@ export default function EquiposServiciosPage() {
         return;
       }
 
-      toast.success("Suscripcion actualizada");
+      const mikrotikSync = data.data?.mikrotikSync as
+        | { status?: "updated" | "pending" | "skipped" | "failed"; message?: string }
+        | undefined;
+      if (mikrotikSync?.status === "failed") {
+        toast.error(mikrotikSync.message ?? "No se pudo actualizar la velocidad MikroTik");
+      } else if (mikrotikSync?.status === "updated") {
+        toast.success(mikrotikSync.message ?? "Velocidad MikroTik actualizada");
+      } else if (mikrotikSync?.status === "pending") {
+        toast.info(mikrotikSync.message ?? "Cambio de velocidad MikroTik en cola");
+      } else if (mikrotikSync?.status === "skipped") {
+        toast.warning(mikrotikSync.message ?? "Velocidad MikroTik pendiente");
+      } else toast.success("Suscripcion actualizada");
       setEditingRow(null);
       fetchRows(search);
     } catch (_error) {

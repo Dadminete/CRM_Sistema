@@ -8,6 +8,20 @@
       "when": 1774011598949,
       "tag": "0000_last_plazm",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795613217554,
+      "tag": "0001_mikrotik-fields",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796082281442,
+      "tag": "0002_mikrotik-agent-polling",
+      "breakpoints": true
     }
   ]
 }
