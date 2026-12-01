@@ -4,7 +4,9 @@
 :global crmAgentResults;
 :global crmAgentRunning;
 
-:if ([:typeof $crmAgentResults] = "nil") do={ :set crmAgentResults "[]"; }
+:if ([:typeof $crmAgentResults] != "array") do={
+  :set crmAgentResults [:deserialize from=json value="[]"];
+}
 :if ($crmAgentRunning = true) do={
   :log warning "CRM MikroTik agent: previous run is still active";
   :return;
@@ -16,30 +18,82 @@
 :local agentToken "REPLACE_WITH_A_RANDOM_TOKEN_OF_AT_LEAST_32_CHARACTERS";
 :local allowActions false;
 :local endpoint ($crmUrl . "/api/mikrotik/agent/sync");
-:local nextResults [:deserialize from=json value=$crmAgentResults];
+:local nextResults $crmAgentResults;
 
 :onerror fetchError in={
+  :local queueRows [:deserialize from=json value="[]"];
+  :foreach queueId in=[/queue/simple/find] do={
+    :set queueRows ($queueRows, {
+      ".id"=$queueId;
+      "name"=[/queue/simple/get $queueId name];
+      "target"=[/queue/simple/get $queueId target];
+      "max-limit"=[/queue/simple/get $queueId max-limit];
+      "disabled"=[/queue/simple/get $queueId disabled]
+    });
+  }
+  :local addressListRows [:deserialize from=json value="[]"];
+  :foreach addressListId in=[/ip/firewall/address-list/find] do={
+    :set addressListRows ($addressListRows, {
+      ".id"=$addressListId;
+      "address"=[/ip/firewall/address-list/get $addressListId address];
+      "list"=[/ip/firewall/address-list/get $addressListId list];
+      "comment"=[/ip/firewall/address-list/get $addressListId comment];
+      "disabled"=[/ip/firewall/address-list/get $addressListId disabled]
+    });
+  }
+  :local arpRows [:deserialize from=json value="[]"];
+  :foreach arpId in=[/ip/arp/find] do={
+    :set arpRows ($arpRows, {
+      "address"=[/ip/arp/get $arpId address];
+      "mac-address"=[/ip/arp/get $arpId mac-address]
+    });
+  }
   :local snapshot {
-    identity={name=[/system/identity/get name]};
-    resource={
-      uptime=[/system/resource/get uptime];
-      version=[/system/resource/get version];
+    "identity"={"name"=[/system/identity/get name]};
+    "resource"={
+      "uptime"=[/system/resource/get uptime];
+      "version"=[/system/resource/get version];
       "board-name"=[/system/resource/get board-name];
       "cpu-load"=[/system/resource/get cpu-load];
       "free-memory"=[/system/resource/get free-memory];
       "total-memory"=[/system/resource/get total-memory]
     };
-    interfaces=[/interface/print as-value];
-    leases=[/ip/dhcp-server/lease/print as-value];
-    queues=[/queue/simple/print as-value];
-    addressLists=[/ip/firewall/address-list/print as-value];
-    firewallFilters=[/ip/firewall/filter/print as-value];
-    arpEntries=[/ip/arp/print as-value]
+    "interfaces"=[/interface/print as-value proplist=name,running];
+    "leases"=[/ip/dhcp-server/lease/print as-value proplist=address,mac-address,host-name,comment,status,expires-after,last-seen,server,disabled];
+    "queues"=$queueRows;
+    "addressLists"=$addressListRows;
+    "firewallFilters"=[/ip/firewall/filter/print as-value proplist=comment,disabled];
+    "arpEntries"=$arpRows
   };
-  :local requestBody [:serialize to=json value={routerId=$routerId;snapshot=$snapshot;results=$nextResults;allowActions=$allowActions}];
-  :local fetchReply [/tool/fetch url=$endpoint http-method=post http-data=$requestBody http-header-field=("Authorization: Bearer " . $agentToken . ",Content-Type: application/json") output=user as-value check-certificate=yes];
+  :local requestBody [:serialize to=json value={"routerId"=$routerId;"snapshot"=$snapshot;"results"=$nextResults;"allowActions"=$allowActions}];
+  :if ([:len $requestBody] > 60000) do={
+    :log warning "CRM MikroTik agent: snapshot exceeds 60 KB; sending router summary only";
+    :set snapshot {
+      "identity"={"name"=[/system/identity/get name]};
+      "resource"={
+        "uptime"=[/system/resource/get uptime];
+        "version"=[/system/resource/get version];
+        "board-name"=[/system/resource/get board-name];
+        "cpu-load"=[/system/resource/get cpu-load];
+        "free-memory"=[/system/resource/get free-memory];
+        "total-memory"=[/system/resource/get total-memory]
+      };
+      "interfaces"=[:deserialize from=json value="[]"];
+      "leases"=[:deserialize from=json value="[]"];
+      "queues"=[:deserialize from=json value="[]"];
+      "addressLists"=[:deserialize from=json value="[]"];
+      "firewallFilters"=[:deserialize from=json value="[]"];
+      "arpEntries"=[:deserialize from=json value="[]"]
+    };
+    :set requestBody [:serialize to=json value={"routerId"=$routerId;"snapshot"=$snapshot;"results"=$nextResults;"allowActions"=$allowActions}];
+  }
+  :local fetchReply [/tool/fetch url=$endpoint http-method=post http-data=$requestBody http-header-field=("Content-Type: application/json,Authorization: Bearer " . $agentToken . ",X-MikroTik-Router-Id: " . $routerId . ",X-MikroTik-Agent-Diagnostic: true") output=user as-value check-certificate=yes];
   :local response [:deserialize from=json value=($fetchReply->"data")];
-  :if (($response->"success") != true) do={ :error "CRM did not accept the synchronization"; }
+  :if (($response->"success") != true) do={
+    :local responseError ($response->"error");
+    :if ([:typeof $responseError] = "str") do={ :error ("CRM rejected synchronization: " . $responseError); }
+    :error "CRM did not accept the synchronization";
+  }
   :set nextResults [:deserialize from=json value="[]"];
 
   :foreach job in=($response->"jobs") do={
@@ -102,10 +156,10 @@
       :set jobError "$operationError";
     }
 
-    :set nextResults ($nextResults, {jobId=$jobId;success=$jobOk;error=$jobError});
+    :set nextResults ($nextResults, {"jobId"=$jobId;"success"=$jobOk;"error"=$jobError});
   }
 
-  :set crmAgentResults [:serialize to=json value=$nextResults];
+  :set crmAgentResults $nextResults;
 } do={
   :log error ("CRM MikroTik agent sync failed: " . $fetchError);
 }

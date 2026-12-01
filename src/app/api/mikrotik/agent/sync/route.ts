@@ -10,6 +10,19 @@ export const maxDuration = 10;
 
 const MAX_REQUEST_BYTES = 1024 * 1024;
 
+function validationErrorResponse(request: NextRequest, message: string, code: string) {
+  const routerId = request.headers.get("x-mikrotik-router-id");
+  const diagnosticEnabled = request.headers.get("x-mikrotik-agent-diagnostic") === "true";
+
+  if (diagnosticEnabled && routerId && isAuthorizedMikrotikAgent(routerId, request.headers.get("authorization"))) {
+    const response = errorResponse(`${message} [${code}]`, 200, { code });
+    response.headers.set("Cache-Control", "no-store");
+    return response;
+  }
+
+  return errorResponse(message, 400, { code });
+}
+
 export async function POST(request: NextRequest) {
   const contentLength = Number(request.headers.get("content-length") ?? 0);
   if (contentLength > MAX_REQUEST_BYTES) {
@@ -26,15 +39,17 @@ export async function POST(request: NextRequest) {
     body = JSON.parse(bodyText);
   } catch {
     console.warn("MikroTik agent sync rejected request", { reason: "invalid_json" });
-    return errorResponse("El cuerpo de sincronización no es JSON válido.", 400, { code: "invalid_json" });
+    return validationErrorResponse(request, "El cuerpo de sincronización no es JSON válido.", "invalid_json");
   }
 
   const validation = validateMikrotikAgentSyncPayload(body);
   if (!validation.ok) {
     console.warn("MikroTik agent sync rejected request", { reason: validation.reason });
-    return errorResponse("El estado o los resultados del agente tienen un formato no válido.", 400, {
-      code: validation.reason,
-    });
+    return validationErrorResponse(
+      request,
+      "El estado o los resultados del agente tienen un formato no válido.",
+      validation.reason,
+    );
   }
 
   const payload = validation.payload;
